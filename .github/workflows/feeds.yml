@@ -1,0 +1,39 @@
+name: Refresh detection feeds
+
+on:
+  schedule:
+    - cron: "17 4 * * *"   # daily, 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  feeds:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install ./desktop
+      - name: Build and sign bundle
+        env:
+          FEED_SIGNING_KEY: ${{ secrets.FEED_SIGNING_KEY }}
+          ABUSECH_AUTH_KEY: ${{ secrets.ABUSECH_AUTH_KEY }}
+        run: python -m droidscan build-bundle --out feeds
+      - name: Refuse to publish an unsigned bundle
+        run: test -s feeds/bundle.json.sig
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: feeds/bundle.json
+      - name: Publish to the feeds-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view feeds-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create feeds-latest --repo "$GITHUB_REPOSITORY" --title "Detection feeds (auto-updated daily)" \
+              --notes "Signed indicator bundle. Do not download manually; the scanner and app fetch and verify it." --latest=false
+          gh release upload feeds-latest feeds/bundle.json feeds/bundle.json.sig --clobber --repo "$GITHUB_REPOSITORY"

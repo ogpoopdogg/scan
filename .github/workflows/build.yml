@@ -1,0 +1,116 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -e "desktop[yara,dev]"
+      - run: pytest -q desktop/tests
+
+  windows-exe:
+    needs: python-tests
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install droidscan and PyInstaller
+        run: pip install "./desktop[yara,mvt]" pyinstaller
+      - name: Download Android platform-tools (official Google URL)
+        run: |
+          Invoke-WebRequest https://dl.google.com/android/repository/platform-tools-latest-windows.zip -OutFile pt.zip
+          Expand-Archive pt.zip -DestinationPath .
+          Get-FileHash pt.zip -Algorithm SHA256 | Format-List
+          Get-AuthenticodeSignature platform-tools\adb.exe | Format-List Status,SignerCertificate
+      - name: Build portable droidscan.exe
+        run: >
+          pyinstaller --onefile --name droidscan --console
+          --add-data "platform-tools;platform-tools"
+          --add-data "desktop/droidscan/rules;droidscan/rules"
+          --collect-all mvt --collect-submodules droidscan
+          desktop/run_droidscan.py
+      - name: Smoke test
+        run: |
+          .\dist\droidscan.exe --version
+          .\dist\droidscan.exe --help
+      - uses: actions/upload-artifact@v7
+        with:
+          name: droidscan-windows
+          path: dist/droidscan.exe
+
+  android-apk:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEYSTORE: ${{ secrets.SCAN_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "9.6.0"
+      - name: Decode release keystore (optional secret)
+        env:
+          KS: ${{ secrets.SCAN_KEYSTORE_BASE64 }}
+        if: env.HAS_KEYSTORE == 'true'
+        run: echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks" && echo "SCAN_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: Build APK
+        env:
+          SCAN_KEYSTORE_PASSWORD: ${{ secrets.SCAN_KEYSTORE_PASSWORD }}
+          SCAN_KEY_ALIAS: ${{ secrets.SCAN_KEY_ALIAS }}
+          SCAN_KEY_PASSWORD: ${{ secrets.SCAN_KEY_PASSWORD }}
+        run: gradle -p android assembleRelease --stacktrace
+      - run: cp android/app/build/outputs/apk/release/app-release.apk scan.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: scan-apk
+          path: scan.apk
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows-exe, android-apk]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - name: Checksums
+        run: cd out && sha256sum droidscan.exe scan.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Build provenance attestation (verify with gh attestation verify)
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            out/droidscan.exe
+            out/scan.apk
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" out/droidscan.exe out/scan.apk out/SHA256SUMS.txt
+          --repo "$GITHUB_REPOSITORY" --title "Scan $GITHUB_REF_NAME"
+          --notes "Built by GitHub Actions from commit $GITHUB_SHA. Verify: compare SHA256SUMS.txt, or run gh attestation verify <file> --repo $GITHUB_REPOSITORY."
