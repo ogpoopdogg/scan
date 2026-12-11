@@ -158,6 +158,15 @@ def cmd_build_bundle(args):
     return 0
 
 
+def cmd_keygen(args):
+    priv, pub = feedmod.keygen()
+    print("Add these in GitHub > Settings > Secrets and variables > Actions:")
+    print(f"  Secret   FEED_SIGNING_KEY = {priv}")
+    print(f"  Variable FEED_PUBLIC_KEY  = {pub}")
+    print("Then close this window. The private key is not saved anywhere.")
+    return 0
+
+
 def cmd_devices(args):
     for d, st in Adb().devices():
         print(f"{d}\t{st}")
@@ -213,6 +222,9 @@ def build_parser():
     i.add_argument("apk")
     i.add_argument("--serial")
     i.set_defaults(func=cmd_install_app)
+
+    k = sub.add_parser("keygen", help="(one time) create the feed signing key pair")
+    k.set_defaults(func=cmd_keygen)
 
     d = sub.add_parser("devices", help="list connected devices")
     d.set_defaults(func=cmd_devices)

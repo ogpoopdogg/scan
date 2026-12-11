@@ -45,7 +45,7 @@ class Feeds private constructor(
     companion object {
         const val BUNDLE_URL = "https://github.com/ogpoopdogg/scan/releases/download/feeds-latest/bundle.json"
         const val ECHAP_URL = "https://raw.githubusercontent.com/AssoEchap/stalkerware-indicators/master/generated/stalkerware.stix2"
-        const val PUBLIC_KEY = "i8asUi6lo45aiLU7JY1o1T2ru4HIO9jteIOqXaw9jS4="
+        val PUBLIC_KEY: String = BuildConfig.FEED_PUBLIC_KEY
 
         @Volatile private var cached: Feeds? = null
 

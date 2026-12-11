@@ -27,9 +27,20 @@ ECHAP_STIX = ("https://raw.githubusercontent.com/AssoEchap/stalkerware-indicator
 MVT_INDEX = "https://raw.githubusercontent.com/mvt-project/mvt-indicators/main/indicators.yaml"
 MB_API = "https://mb-api.abuse.ch/api/v1/"
 
-# Ed25519 public key that signs bundle.json. Generated for this repo; the private
-# half exists only as the FEED_SIGNING_KEY GitHub Actions secret.
-FEED_PUBLIC_KEY_B64 = os.environ.get("DROIDSCAN_FEED_PUBKEY", "i8asUi6lo45aiLU7JY1o1T2ru4HIO9jteIOqXaw9jS4=")
+# Ed25519 public key that signs bundle.json. It is injected at build time from the
+# FEED_PUBLIC_KEY repository variable (written to feed_pubkey.txt), or can be set
+# with the DROIDSCAN_FEED_PUBKEY environment variable. The private half exists
+# only as the FEED_SIGNING_KEY GitHub Actions secret.
+def _bundled_pubkey():
+    p = os.path.join(os.path.dirname(__file__), "feed_pubkey.txt")
+    try:
+        with open(p) as fh:
+            return fh.read().strip() or None
+    except OSError:
+        return None
+
+
+FEED_PUBLIC_KEY_B64 = os.environ.get("DROIDSCAN_FEED_PUBKEY") or _bundled_pubkey() or "@@unset@@"
 
 MAX_AGE_DAYS = 7
 UA = "droidscan/0.1 (+https://github.com/ogpoopdogg/scan)"

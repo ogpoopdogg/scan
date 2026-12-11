@@ -55,7 +55,7 @@ To install the app over the cable, run `droidscan.exe install-app scan.apk` in t
 
 Under GitHub Settings > Secrets and variables > Actions, add:
 
-- `FEED_SIGNING_KEY`: the Ed25519 private key for feed signing. Without it, the feed workflow refuses to publish.
+- `FEED_SIGNING_KEY` (secret) and `FEED_PUBLIC_KEY` (variable): the feed-signing key pair. Create them once with `droidscan.exe keygen` on a computer you trust, paste them in, and close the window; the private key is not saved anywhere. Without them, the feed workflow refuses to publish and both tools use the unsigned direct fallback.
 - `ABUSECH_AUTH_KEY` (optional): a free key from [auth.abuse.ch](https://auth.abuse.ch/) that adds MalwareBazaar hashes.
 - `SCAN_KEYSTORE_BASE64`, `SCAN_KEYSTORE_PASSWORD`, `SCAN_KEY_ALIAS`, `SCAN_KEY_PASSWORD` (recommended): a fixed APK signing key. Without these, each build is signed with a throwaway debug key. Android then refuses updates, so you would have to uninstall the old app first.
 

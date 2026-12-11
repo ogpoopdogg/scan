@@ -12,6 +12,8 @@ android {
         targetSdk = 36
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        // Ed25519 public key for the signed feed bundle, from the FEED_PUBLIC_KEY repo variable.
+        buildConfigField("String", "FEED_PUBLIC_KEY", "\"" + (System.getenv("FEED_PUBLIC_KEY") ?: "") + "\"")
     }
 
     signingConfigs {
@@ -34,6 +36,10 @@ android {
             signingConfig = if (ks != null && file(ks).exists()) signingConfigs.getByName("release")
                             else signingConfigs.getByName("debug")
         }
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {

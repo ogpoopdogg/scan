@@ -40,11 +40,16 @@ jobs:
           Expand-Archive pt.zip -DestinationPath .
           Get-FileHash pt.zip -Algorithm SHA256 | Format-List
           Get-AuthenticodeSignature platform-tools\adb.exe | Format-List Status,SignerCertificate
+      - name: Embed feed public key
+        env:
+          FEED_PUBLIC_KEY: ${{ vars.FEED_PUBLIC_KEY }}
+        run: Set-Content -NoNewline -Path desktop/droidscan/feed_pubkey.txt -Value "$env:FEED_PUBLIC_KEY"
       - name: Build portable droidscan.exe
         run: >
           pyinstaller --onefile --name droidscan --console
           --add-data "platform-tools;platform-tools"
           --add-data "desktop/droidscan/rules;droidscan/rules"
+          --add-data "desktop/droidscan/feed_pubkey.txt;droidscan"
           --collect-all mvt --collect-submodules droidscan
           desktop/run_droidscan.py
       - name: Smoke test
@@ -76,6 +81,7 @@ jobs:
         run: echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks" && echo "SCAN_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
       - name: Build APK
         env:
+          FEED_PUBLIC_KEY: ${{ vars.FEED_PUBLIC_KEY }}
           SCAN_KEYSTORE_PASSWORD: ${{ secrets.SCAN_KEYSTORE_PASSWORD }}
           SCAN_KEY_ALIAS: ${{ secrets.SCAN_KEY_ALIAS }}
           SCAN_KEY_PASSWORD: ${{ secrets.SCAN_KEY_PASSWORD }}
