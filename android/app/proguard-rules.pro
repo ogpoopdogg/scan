@@ -1,0 +1,2 @@
+-keep class org.bouncycastle.math.ec.rfc8032.** { *; }
+-dontwarn org.bouncycastle.**

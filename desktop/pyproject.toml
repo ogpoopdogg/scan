@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "droidscan"
+version = "0.1.0"
+description = "Detection-only Android malware, stalkerware and backdoor auditor that runs on a computer over ADB"
+requires-python = ">=3.9"
+dependencies = ["pyyaml>=6", "cryptography>=42"]
+
+[project.optional-dependencies]
+yara = ["yara-python>=4.3"]
+mvt = ["mvt"]
+dev = ["pytest"]
+
+[project.scripts]
+droidscan = "droidscan.cli:main"
+
+[tool.setuptools.package-data]
+droidscan = ["rules/*.yar", "feed_pubkey.txt"]
