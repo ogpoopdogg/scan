@@ -22,6 +22,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var list: LinearLayout
     private lateinit var scanBtn: Button
+    private lateinit var storageBtn: Button
     private val bg = Executors.newSingleThreadExecutor()
     private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
     private val dp by lazy { resources.displayMetrics.density }
@@ -44,9 +45,17 @@ class MainActivity : Activity() {
         status = TextView(this).apply { textSize = 13f; setPadding(0, pad / 2, 0, pad / 2) }
         root.addView(status)
 
-        scanBtn = Button(this).apply { text = "Scan now"; setOnClickListener { runScan(false) } }
+        scanBtn = Button(this).apply { text = "Deep scan (everything, takes minutes)"; setOnClickListener { runScan(false, true) } }
         root.addView(scanBtn)
-        root.addView(Button(this).apply { text = "Update feeds and scan"; setOnClickListener { runScan(true) } })
+        root.addView(Button(this).apply { text = "Quick scan"; setOnClickListener { runScan(false, false) } })
+        root.addView(Button(this).apply { text = "Update feeds, then deep scan"; setOnClickListener { runScan(true, true) } })
+        storageBtn = Button(this).apply {
+            text = "Allow storage scan (All files access)"
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+            }
+        }
+        root.addView(storageBtn)
 
         root.addView(Switch(this).apply {
             text = "Scan automatically every day"
@@ -66,13 +75,18 @@ class MainActivity : Activity() {
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         ScanWorker.schedule(this, prefs.getBoolean("daily", true))
-        Scanner.last(this)?.let { show(it) } ?: run { status.text = "No scan yet. Tap Scan now." }
+        Scanner.last(this)?.let { show(it) } ?: run { status.text = "No scan yet. Tap Deep scan." }
     }
 
-    private fun runScan(update: Boolean) {
+    override fun onResume() {
+        super.onResume()
+        storageBtn.visibility = if (StorageScan.allowed()) View.GONE else View.VISIBLE
+    }
+
+    private fun runScan(update: Boolean, deep: Boolean) {
         scanBtn.isEnabled = false
         bg.execute {
-            val r = try { Scanner.scan(this, update) { msg -> runOnUiThread { status.text = msg } } }
+            val r = try { Scanner.scan(this, update, deep) { msg -> runOnUiThread { status.text = msg } } }
                     catch (e: Exception) { runOnUiThread { status.text = "Scan failed: $e"; scanBtn.isEnabled = true }; return@execute }
             runOnUiThread { show(r); scanBtn.isEnabled = true }
         }

@@ -1,5 +1,8 @@
 /*
   droidscan heuristic rules.
+  Note: Java int constants (e.g. TYPE_APPLICATION_OVERLAY) are inlined by the
+  compiler and never appear in dex, so rules match method names and string
+  constant VALUES instead.
   These are ORIGINAL, deliberately generic patterns, not family signatures.
   A match means "look closer", not "this is malware". Rules named ioc_* are
   high-confidence; everything else is a heuristic.
@@ -24,8 +27,8 @@ rule heur_accessibility_remote_control
         $a2 = "performGlobalAction"
         $c1 = "createVirtualDisplay"
         $c2 = "MediaProjection"
-        $o1 = "TYPE_APPLICATION_OVERLAY"
-        $o2 = "SYSTEM_ALERT_WINDOW"
+        $o1 = "canDrawOverlays"
+        $o2 = "android.settings.action.MANAGE_OVERLAY_PERMISSION"
     condition:
         uint32(0) == 0x0a786564 and 1 of ($a*) and 1 of ($c*) and 1 of ($o*)
 }
@@ -49,7 +52,6 @@ rule heur_hide_launcher_icon
         description = "App disables its own launcher component at runtime (common stalkerware trick)"
     strings:
         $s1 = "setComponentEnabledSetting"
-        $s2 = "COMPONENT_ENABLED_STATE_DISABLED"
         $s3 = "android.intent.category.LAUNCHER"
     condition:
         uint32(0) == 0x0a786564 and all of them
