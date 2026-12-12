@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit
 /** Daily background scan; notifies only when something medium or high is found. */
 class ScanWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        val r = Scanner.scan(applicationContext, updateFeeds = true)
+        val r = try { Scanner.scan(applicationContext, updateFeeds = true) } catch (t: Throwable) { return Result.retry() }
         val serious = r.findings.filter { it.severity >= Severity.MEDIUM && !it.check.startsWith("settings.adb") }
         if (serious.isNotEmpty()) Notifier.notify(applicationContext, 1,
             "Scan found ${serious.size} issue(s)", serious.first().title)

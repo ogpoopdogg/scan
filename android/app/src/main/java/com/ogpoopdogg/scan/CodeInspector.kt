@@ -39,44 +39,63 @@ object CodeInspector {
         Rule("eicar", Severity.HIGH, "EICAR anti-malware test string (proves scanning works)",
             all = listOf("EICAR-STANDARD-ANTIVIRUS-TEST-FILE"), dexOnly = false),
     )
-    private const val MAX_ENTRY = 64L shl 20
+    private const val MAX_ASSET = 16L shl 20      // skip huge media assets
+    private const val MAX_TOTAL = 512L shl 20     // stop after this many bytes per app
 
-    /** Returns (rule descriptions matched, notes such as embedded APKs). Cached by key. */
+    /** All needles, matched in one streaming pass with Aho-Corasick (constant memory). */
+    private val NEEDLES: List<String> = RULES.flatMap { it.all + it.anyGroups.flatten() }.distinct()
+    private val AUTOMATON = Automaton(NEEDLES.map { it.toByteArray(Charsets.ISO_8859_1) })
+
+    /** Returns (severity, description) for every rule matched. Cached by key. */
     fun inspect(ctx: Context, apk: File, cacheKey: String?): List<Pair<Severity, String>> {
-        val prefs = ctx.getSharedPreferences("code_inspect_v1", Context.MODE_PRIVATE)
+        val prefs = ctx.getSharedPreferences("code_inspect_v2", Context.MODE_PRIVATE)
         cacheKey?.let { k -> prefs.getString(k, null)?.let { return decode(it) } }
-        val dexBlobs = ArrayList<ByteArray>()
-        val otherBlobs = ArrayList<ByteArray>()
+        val inDex = BooleanArray(NEEDLES.size)
+        val inAny = BooleanArray(NEEDLES.size)
         val notes = ArrayList<Pair<Severity, String>>()
+        var total = 0L
+        val buf = ByteArray(1 shl 16)
         try {
             ZipFile(apk).use { z ->
                 for (e in z.entries()) {
+                    if (total > MAX_TOTAL) break
                     val n = e.name
-                    if (e.size > MAX_ENTRY) continue
-                    when {
-                        n.matches(Regex("classes\\d*\\.dex")) -> dexBlobs += z.getInputStream(e).use { it.readBytes() }
-                        n.startsWith("lib/") && n.endsWith(".so") -> otherBlobs += z.getInputStream(e).use { it.readBytes() }
-                        n.startsWith("assets/") || n.startsWith("res/raw/") -> {
-                            val head = z.getInputStream(e).use { s -> ByteArray(4).also { s.read(it) } }
-                            when {
-                                head.startsWith("dex\n") -> notes += Severity.MEDIUM to "Hidden extra code file inside the app: $n"
-                                head.startsWith("PK\u0003\u0004") && (n.endsWith(".apk") || n.endsWith(".jar") || n.endsWith(".dex") || !n.contains('.'))
-                                    -> notes += Severity.MEDIUM to "App carries another app/archive inside it: $n (dropper pattern)"
-                                head.startsWith("\u007fELF") && !n.endsWith(".so") -> notes += Severity.MEDIUM to "Executable program hidden in assets: $n"
+                    val isDex = n.matches(Regex("classes\\d*\\.dex"))
+                    val isLib = n.startsWith("lib/") && n.endsWith(".so")
+                    val isAsset = n.startsWith("assets/") || n.startsWith("res/raw/")
+                    if (!isDex && !isLib && !isAsset) continue
+                    if (isAsset && e.size > MAX_ASSET) continue
+                    z.getInputStream(e).use { s ->
+                        var state = 0
+                        var first = true
+                        while (true) {
+                            val r = s.read(buf)
+                            if (r < 0) break
+                            if (first && isAsset && r >= 4) {
+                                first = false
+                                when {
+                                    buf.startsWith("dex\n") -> notes += Severity.MEDIUM to "Hidden extra code file inside the app: $n"
+                                    buf.startsWith("PK\u0003\u0004") && (n.endsWith(".apk") || n.endsWith(".jar") || n.endsWith(".dex") || !n.substringAfterLast('/').contains('.'))
+                                        -> notes += Severity.MEDIUM to "App carries another app or archive inside it: $n (dropper pattern)"
+                                    buf.startsWith("\u007fELF") -> notes += Severity.MEDIUM to "Executable program hidden in assets: $n"
+                                }
                             }
-                            if (e.size < (8L shl 20)) otherBlobs += z.getInputStream(e).use { it.readBytes() }
+                            total += r
+                            state = AUTOMATON.feed(state, buf, r) { idx ->
+                                inAny[idx] = true
+                                if (isDex) inDex[idx] = true
+                            }
                         }
                     }
                 }
             }
-        } catch (e: Exception) {
-            return listOf(Severity.LOW to "Could not open app file: ${e.javaClass.simpleName}")
+        } catch (t: Throwable) {
+            return listOf(Severity.LOW to "Could not inspect app file: ${t.javaClass.simpleName}")
         }
-        val hits = ArrayList<Pair<Severity, String>>(notes)
+        val hits = ArrayList<Pair<Severity, String>>(notes.distinct())
         for (r in RULES) {
-            val blobs = if (r.dexOnly) dexBlobs else dexBlobs + otherBlobs
-            if (blobs.isEmpty()) continue
-            val has = { s: String -> val b = s.toByteArray(Charsets.ISO_8859_1); blobs.any { indexOf(it, b) >= 0 } }
+            val found = if (r.dexOnly) inDex else inAny
+            val has = { str: String -> found[NEEDLES.indexOf(str)] }
             if (r.all.all(has) && r.anyGroups.all { g -> g.any(has) }) hits += r.sev to r.desc
         }
         cacheKey?.let { prefs.edit().putString(it, encode(hits)).apply() }
@@ -85,17 +104,47 @@ object CodeInspector {
 
     private fun ByteArray.startsWith(s: String) = s.length <= size && s.indices.all { this[it] == s[it].code.toByte() }
 
-    private fun indexOf(h: ByteArray, n: ByteArray): Int {
-        if (n.isEmpty() || h.size < n.size) return -1
-        val first = n[0]
-        var i = 0
-        val last = h.size - n.size
-        outer@ while (i <= last) {
-            if (h[i] != first) { i++; continue }
-            for (j in 1 until n.size) if (h[i + j] != n[j]) { i++; continue@outer }
-            return i
+    /** Byte-level Aho-Corasick automaton with a full transition table. */
+    private class Automaton(needles: List<ByteArray>) {
+        private val next = ArrayList<IntArray>()
+        private val out = ArrayList<MutableList<Int>>()
+        init {
+            next += IntArray(256) { -1 }; out += ArrayList()
+            for ((i, n) in needles.withIndex()) {
+                var st = 0
+                for (b in n) {
+                    val c = b.toInt() and 0xff
+                    if (next[st][c] < 0) { next += IntArray(256) { -1 }; out += ArrayList(); next[st][c] = next.size - 1 }
+                    st = next[st][c]
+                }
+                out[st] += i
+            }
+            val fail = IntArray(next.size)
+            val queue = ArrayDeque<Int>()
+            for (c in 0 until 256) {
+                val t = next[0][c]
+                if (t < 0) next[0][c] = 0 else { fail[t] = 0; queue.add(t) }
+            }
+            while (queue.isNotEmpty()) {
+                val st = queue.removeFirst()
+                out[st].addAll(out[fail[st]])
+                for (c in 0 until 256) {
+                    val t = next[st][c]
+                    if (t < 0) next[st][c] = next[fail[st]][c]
+                    else { fail[t] = next[fail[st]][c]; queue.add(t) }
+                }
+            }
         }
-        return -1
+
+        fun feed(start: Int, buf: ByteArray, len: Int, hit: (Int) -> Unit): Int {
+            var st = start
+            for (i in 0 until len) {
+                st = next[st][buf[i].toInt() and 0xff]
+                val o = out[st]
+                if (o.isNotEmpty()) for (k in o) hit(k)
+            }
+            return st
+        }
     }
 
     private fun encode(l: List<Pair<Severity, String>>) = l.joinToString("\u0001") { "${it.first.name}\u0002${it.second}" }

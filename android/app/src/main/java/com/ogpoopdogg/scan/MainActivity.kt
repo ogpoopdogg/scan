@@ -31,6 +31,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashLogger()
         val pad = (16 * dp).toInt()
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
 
@@ -76,6 +77,14 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         ScanWorker.schedule(this, prefs.getBoolean("daily", true))
         Scanner.last(this)?.let { show(it) } ?: run { status.text = "No scan yet. Tap Deep scan." }
+        crashFile().takeIf { it.exists() }?.let {
+            list.addView(TextView(this).apply {
+                text = "The app crashed last time. Details (please send these):\n" + it.readText().take(1500)
+                setTextColor(Color.rgb(198, 40, 40)); textSize = 12f
+                setTextIsSelectable(true)
+            }, 0)
+            it.delete()
+        }
     }
 
     override fun onResume() {
@@ -87,7 +96,7 @@ class MainActivity : Activity() {
         scanBtn.isEnabled = false
         bg.execute {
             val r = try { Scanner.scan(this, update, deep) { msg -> runOnUiThread { status.text = msg } } }
-                    catch (e: Exception) { runOnUiThread { status.text = "Scan failed: $e"; scanBtn.isEnabled = true }; return@execute }
+                    catch (e: Throwable) { runOnUiThread { status.text = "Scan failed: $e"; scanBtn.isEnabled = true }; return@execute }
             runOnUiThread { show(r); scanBtn.isEnabled = true }
         }
     }
@@ -127,6 +136,19 @@ class MainActivity : Activity() {
             box.addView(row)
         }
         return box
+    }
+
+    private fun crashFile() = java.io.File(filesDir, "last_crash.txt")
+
+    /** Save any crash to a file so it can be shown (and reported) on the next launch. */
+    private fun installCrashLogger() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                crashFile().writeText("${java.time.LocalDateTime.now()} on thread ${t.name}\n" + android.util.Log.getStackTraceString(e))
+            } catch (_: Throwable) {}
+            previous?.uncaughtException(t, e)
+        }
     }
 
     private fun toggleDns(on: Boolean) {
