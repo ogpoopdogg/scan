@@ -9,7 +9,9 @@ import java.io.File
 object Scanner {
     data class Report(val time: String, val feeds: String, val findings: List<Finding>)
 
-    fun scan(ctx: Context, updateFeeds: Boolean, progress: (String) -> Unit = {}): Report {
+    /** [deep] = code inspection, fingerprint every app, whole-storage scan. */
+    fun scan(ctx: Context, updateFeeds: Boolean, deep: Boolean = true, progress: (String) -> Unit = {}): Report {
+        val started = System.currentTimeMillis()
         val findings = ArrayList<Finding>()
         var feeds = Feeds.load(ctx)
         if (updateFeeds || feeds == null || (feeds.ageDays() ?: 99) >= 1) {
@@ -30,10 +32,20 @@ object Scanner {
         progress("Hardware attestation...")
         findings += Attestation.findings(Attestation.run(ctx))
         val apps = AppChecks(ctx, feeds)
-        findings += apps.run(deepHash = true, progress = progress)
+        findings += apps.run(deepHash = deep, progress = progress)
+        val sideloaded = apps.snapshot["sideloaded"] ?: emptySet()
+        findings += CapabilityChecks(ctx).run(sideloaded, progress)
+        progress("Checking certificates and takeover settings...")
+        findings += SystemChecks.run(ctx, sideloaded)
+        if (deep) findings += StorageScan.run(ctx, feeds, progress)
         findings += DnsMonitorService.hitsAsFindings(ctx)
         findings += Baseline.compareAndSave(ctx, apps.snapshot)
 
+        val secs = (System.currentTimeMillis() - started) / 1000
+        findings += Finding(Severity.INFO, "scan.summary", "${if (deep) "Deep" else "Quick"} scan finished in ${secs}s",
+            "Checks: firmware and boot, hardware attestation, settings, apps, remote-control capability, " +
+                (if (deep) "app code, fingerprints of every app, shared storage, " else "") +
+                "certificates, takeover settings, DNS monitor log, changes since last scan.")
         val report = Report(java.time.LocalDateTime.now().withNano(0).toString(),
             feeds?.summary() ?: "none", findings.sortedByDescending { it.severity.ordinal })
         save(ctx, report)

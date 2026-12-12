@@ -91,10 +91,22 @@ class AppChecks(private val ctx: Context, private val feeds: Feeds?) {
                 reasons += "${granted.size} surveillance permissions: " + granted.joinToString { it.substringAfterLast('.') }
                 score += if (store != null) 1 else 2
             }
-            if (deepHash && store == null) {
-                for (h in apkHashes(p)) feeds?.hashes?.get(h)?.let {
-                    out += Finding(Severity.HIGH, "apps.ioc_hash", "Known malicious APK: $pkg",
-                        "SHA-256 $h = ${it.name} (${it.source})", pkg)
+            if (deepHash) {
+                // Look inside the app's code for remote-control / spyware patterns.
+                val ai = p.applicationInfo
+                if (ai?.sourceDir != null) {
+                    val hits = CodeInspector.inspect(ctx, File(ai.sourceDir), "${pkg}@${p.lastUpdateTime}")
+                    if (store == null) {
+                        for ((sev, desc) in hits) {
+                            out += Finding(sev, "apps.code", "Suspicious code in ${appLabel(p)}", "$pkg (sideloaded): $desc", pkg)
+                        }
+                        if (hits.any { it.first == Severity.HIGH }) score += 2
+                    } else if (hits.isNotEmpty()) {
+                        // Store apps (banking, wallets, messaging) legitimately use many of these APIs.
+                        out += Finding(Severity.LOW, "apps.code_store", "${appLabel(p)} uses functions malware also uses",
+                            "$pkg, installed from $store, so this is very likely legitimate: " +
+                                hits.joinToString("; ") { it.second }, pkg)
+                    }
                 }
             }
             val sev = when {
@@ -104,6 +116,17 @@ class AppChecks(private val ctx: Context, private val feeds: Feeds?) {
                 else -> null
             } ?: continue
             out += Finding(sev, "apps.risk", appLabel(p), "$pkg: " + reasons.joinToString("; "), pkg)
+        }
+
+        if (deepHash) {
+            // Fingerprint EVERY package, preinstalled ones included (cached by update time).
+            for ((i, p) in pkgs.withIndex()) {
+                progress("Fingerprinting apps ${i + 1}/${pkgs.size}")
+                for (h in apkHashes(p)) feeds?.hashes?.get(h)?.let {
+                    out += Finding(Severity.HIGH, "apps.ioc_hash", "Known malicious APK: ${p.packageName}",
+                        "SHA-256 $h = ${it.name} (${it.source})", p.packageName)
+                }
+            }
         }
 
         snapshot["apps"] = userApps.map { it.packageName }.toSet()
