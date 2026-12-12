@@ -109,15 +109,15 @@ object CodeInspector {
         private val next = ArrayList<IntArray>()
         private val out = ArrayList<MutableList<Int>>()
         init {
-            next += IntArray(256) { -1 }; out += ArrayList()
+            next.add(IntArray(256) { -1 }); out.add(ArrayList())
             for ((i, n) in needles.withIndex()) {
                 var st = 0
                 for (b in n) {
                     val c = b.toInt() and 0xff
-                    if (next[st][c] < 0) { next += IntArray(256) { -1 }; out += ArrayList(); next[st][c] = next.size - 1 }
+                    if (next[st][c] < 0) { next.add(IntArray(256) { -1 }); out.add(ArrayList()); next[st][c] = next.size - 1 }
                     st = next[st][c]
                 }
-                out[st] += i
+                out[st].add(i)
             }
             val fail = IntArray(next.size)
             val queue = ArrayDeque<Int>()
