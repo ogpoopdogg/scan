@@ -20,9 +20,9 @@ object CodeInspector {
             anyGroups = listOf(listOf("dispatchGesture", "performGlobalAction"),
                 listOf("createVirtualDisplay", "MediaProjection"),
                 listOf("canDrawOverlays", "android.settings.action.MANAGE_OVERLAY_PERMISSION"))),
-        Rule("sms_theft", Severity.HIGH, "Reads incoming SMS and hides or forwards it (one-time-code theft)",
+        Rule("sms_theft", Severity.HIGH, "Reads incoming SMS and hides it or sends it to a Telegram bot (one-time-code theft)",
             all = listOf("android.provider.Telephony.SMS_RECEIVED", "getMessageBody"),
-            anyGroups = listOf(listOf("abortBroadcast", "sendTextMessage"))),
+            anyGroups = listOf(listOf("abortBroadcast", "api.telegram.org"))),
         Rule("hides_icon", Severity.MEDIUM, "Hides its own app icon at runtime (stalkerware trick)",
             all = listOf("setComponentEnabledSetting", "android.intent.category.LAUNCHER")),
         Rule("dynamic_code", Severity.MEDIUM, "Downloads or decrypts extra code and loads it at runtime (dropper)",
@@ -48,7 +48,7 @@ object CodeInspector {
 
     /** Returns (severity, description) for every rule matched. Cached by key. */
     fun inspect(ctx: Context, apk: File, cacheKey: String?): List<Pair<Severity, String>> {
-        val prefs = ctx.getSharedPreferences("code_inspect_v2", Context.MODE_PRIVATE)
+        val prefs = ctx.getSharedPreferences("code_inspect_v3", Context.MODE_PRIVATE)
         cacheKey?.let { k -> prefs.getString(k, null)?.let { return decode(it) } }
         val inDex = BooleanArray(NEEDLES.size)
         val inAny = BooleanArray(NEEDLES.size)

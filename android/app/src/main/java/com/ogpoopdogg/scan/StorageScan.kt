@@ -34,6 +34,7 @@ object StorageScan {
                 if (files % 500 == 0) progress("Scanning storage: $files files")
                 val kind = kind(f) ?: continue
                 executables++
+                if (kind == "APK" && isSelf(ctx, f)) continue   // our own installer contains the patterns we search for
                 val rel = f.absolutePath.removePrefix(root.absolutePath + "/")
                 val hidden = rel.split('/').dropLast(1).any { it.startsWith(".") }
                 val hash = if (f.length() <= MAX_HASH) sha256(f) else null
@@ -76,6 +77,11 @@ object StorageScan {
             else -> null
         }
     }
+
+    private fun isSelf(ctx: Context, f: File): Boolean = try {
+        ctx.packageManager.getPackageArchiveInfo(f.absolutePath,
+            android.content.pm.PackageManager.PackageInfoFlags.of(0L))?.packageName == ctx.packageName
+    } catch (e: Exception) { false }
 
     private fun isApk(f: File): Boolean = try {
         if (f.length() > MAX_HASH) false

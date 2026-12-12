@@ -96,10 +96,17 @@ class AppChecks(private val ctx: Context, private val feeds: Feeds?) {
                 val ai = p.applicationInfo
                 if (ai?.sourceDir != null) {
                     val hits = CodeInspector.inspect(ctx, File(ai.sourceDir), "${pkg}@${p.lastUpdateTime}")
-                    for ((sev, desc) in hits) {
-                        out += Finding(sev, "apps.code", "Suspicious code in ${appLabel(p)}", "$pkg: $desc", pkg)
+                    if (store == null) {
+                        for ((sev, desc) in hits) {
+                            out += Finding(sev, "apps.code", "Suspicious code in ${appLabel(p)}", "$pkg (sideloaded): $desc", pkg)
+                        }
+                        if (hits.any { it.first == Severity.HIGH }) score += 2
+                    } else if (hits.isNotEmpty()) {
+                        // Store apps (banking, wallets, messaging) legitimately use many of these APIs.
+                        out += Finding(Severity.LOW, "apps.code_store", "${appLabel(p)} uses functions malware also uses",
+                            "$pkg, installed from $store, so this is very likely legitimate: " +
+                                hits.joinToString("; ") { it.second }, pkg)
                     }
-                    if (hits.any { it.first == Severity.HIGH }) score += 2
                 }
             }
             val sev = when {

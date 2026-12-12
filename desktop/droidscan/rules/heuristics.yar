@@ -36,12 +36,12 @@ rule heur_accessibility_remote_control
 rule heur_sms_interception
 {
     meta:
-        description = "Code that reads incoming SMS and hides it (abortBroadcast) or forwards it: OTP theft pattern"
+        description = "Code that reads incoming SMS and hides it (abortBroadcast) or sends it to a Telegram bot: OTP theft pattern"
     strings:
         $r = "android.provider.Telephony.SMS_RECEIVED"
         $p = "getMessageBody"
         $h1 = "abortBroadcast"
-        $h2 = "sendTextMessage"
+        $h2 = "api.telegram.org"
     condition:
         uint32(0) == 0x0a786564 and $r and $p and 1 of ($h*)
 }
